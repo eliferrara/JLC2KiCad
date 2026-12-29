@@ -3,8 +3,10 @@
 import json
 import os
 import re
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 from math import hypot
 from pathlib import Path
@@ -12,7 +14,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from JLC2KiCad import geometry, library, sexpr
+import install
+from JLC2KiCad import geometry, ipc, library, sexpr
 from JLC2KiCad.api import ApiError, Client, Drawing, Part
 from JLC2KiCad.footprint import render_footprint
 from JLC2KiCad.library import Library
@@ -158,12 +161,14 @@ class LibraryTest(TempDir):
         self.assertIn("JLC2KiCad.pretty", (self.dir / "fp-lib-table").read_text())
 
     def test_global_tables_are_in_the_config_directory(self):
-        config, data = self.dir / "config/9.0", self.dir / "data/9.0"
+        config, data = self.dir / "config/9.0", self.dir / "data/kicad/9.0"
         config.mkdir(parents=True)
-        env = {"KICAD_CONFIG_HOME": str(config.parent), "KICAD_DOCUMENTS_HOME": str(data.parent)}
+        env = {"KICAD_CONFIG_HOME": str(config.parent), "KICAD_DOCUMENTS_HOME": str(self.dir / "data")}
         with mock.patch.dict(os.environ, env), mock.patch.dict(sys.modules):
             sys.modules.pop("pcbnew", None)
             lib = Library.for_all_projects()
+            if sys.platform.startswith("linux"):
+                self.assertEqual(lib.root.parent.parent, data)
             self.assertRaises(FileNotFoundError, lib.register)  # KiCad never set up
             for kind in ("sym", "fp"):
                 (config / f"{kind}-lib-table").write_text(f"({kind}_lib_table\n  (version 7)\n)\n")
@@ -182,6 +187,65 @@ class ClientTest(TempDir):
             self.assertEqual(client.uuids("C1"), ["a"])
             self.assertEqual(client.uuids("C1"), ["a"])
             self.assertEqual(request.call_count, 2)
+
+
+@unittest.skipIf(sys.platform == "win32", "uses a Unix socket")
+class OpenProjectTest(TempDir):
+    def ask(self, document):
+        """Answer one request the way KiCad 10 does, and return what the plugin makes of it."""
+        path = str(self.dir / "api.sock")
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(path)
+        server.listen()
+        field = ipc._field
+
+        def serve():
+            peer = server.accept()[0]
+            with peer:
+                peer.sendall(b"\0SP\0\0\x31\0\0")
+                ipc._receive(peer, 8)
+                size = int.from_bytes(ipc._receive(peer, 9)[1:], "big")
+                request = ipc._receive(peer, size)
+                self.assertEqual(ipc._get(request[4:], 1, 1), b"token")
+                body = field(1, field(1, 1) + document)
+                reply = request[:4] + field(2, field(1, 1)) + field(3, field(2, body))
+                peer.sendall(b"\1" + len(reply).to_bytes(8, "big") + reply)
+
+        thread = threading.Thread(target=serve)
+        thread.start()
+        env = {"KICAD_API_SOCKET": f"ipc://{path}", "KICAD_API_TOKEN": "token"}
+        with mock.patch.dict(os.environ, env), mock.patch.object(
+            ipc, "_parent_directory", return_value=self.dir
+        ):
+            result = ipc.open_project()
+        thread.join()
+        return result
+
+    def test_directory_is_used_only_if_it_holds_the_open_schematic(self):
+        (self.dir / "a.kicad_pro").touch()
+        (self.dir / "a.kicad_sch").touch()
+        self.assertEqual(self.ask(ipc._field(4, "a.kicad_sch")), (self.dir, "a.kicad_sch"))
+
+    def test_other_directory(self):
+        (self.dir / "a.kicad_pro").touch()
+        self.assertEqual(self.ask(ipc._field(4, "b.kicad_sch")), (None, "b.kicad_sch"))
+
+    def test_path_from_kicad_wins(self):
+        project = ipc._field(5, ipc._field(2, "/x/" + "y" * 200))
+        self.assertEqual(self.ask(project)[0], Path("/x/" + "y" * 200))
+
+
+class InstallerTest(TempDir):
+    def test_turning_on_the_api_keeps_other_settings(self):
+        settings = self.dir / "kicad_common.json"
+        settings.write_text('{"api": {"enable_server": false, "x": 1}, "b": "é"}', "utf-8")
+        self.assertFalse(install.api_is_on(settings))
+        with mock.patch.object(install, "kicad_is_running", return_value=False):
+            install.set_up_api([settings], yes=True)
+        self.assertTrue(install.api_is_on(settings))
+        data = json.loads(settings.read_text("utf-8"))
+        self.assertEqual(data, {"api": {"enable_server": True, "x": 1}, "b": "é"})
 
 
 if __name__ == "__main__":

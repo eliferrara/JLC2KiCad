@@ -1,0 +1,29 @@
+{
+  "$schema": "https://go.kicad.org/api/schemas/v1",
+  "identifier": "com.github.ballistyxx.jlc2kicad",
+  "name": "JLC2KiCad",
+  "description": "Import a JLCPCB/LCSC part: symbol, footprint and 3D model",
+  "runtime": { "type": "python", "min_version": "3.9" },
+  "actions": [
+    {
+      "identifier": "import",
+      "name": "JLC2KiCad",
+      "description": "Import a JLCPCB/LCSC part: symbol, footprint and 3D model",
+      "show-button": true,
+      "scopes": ["schematic"],
+      "entrypoint": "schematic.py",
+      "icons-light": [
+        "icons/puzzle_piece_24.png",
+        "icons/puzzle_piece_32.png",
+        "icons/puzzle_piece_48.png",
+        "icons/puzzle_piece_64.png"
+      ],
+      "icons-dark": [
+        "icons/puzzle_piece_dark_24.png",
+        "icons/puzzle_piece_dark_32.png",
+        "icons/puzzle_piece_dark_48.png",
+        "icons/puzzle_piece_dark_64.png"
+      ]
+    }
+  ]
+}

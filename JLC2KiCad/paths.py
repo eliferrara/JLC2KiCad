@@ -14,6 +14,9 @@ from pathlib import Path
 
 VERSION_RE = re.compile(r"\d+\.\d+")
 
+# Set by a plugin that knows which KiCad it runs in without having pcbnew loaded.
+running_version: str | None = None
+
 
 def _env_path(name: str, default: Path) -> Path:
     value = os.environ.get(name)
@@ -43,12 +46,14 @@ def config_root() -> Path:
 
 def data_root() -> Path:
     if sys.platform == "win32":
-        default = _windows_documents() / "KiCad"
+        documents, name = _windows_documents(), "KiCad"
     elif sys.platform == "darwin":
-        default = Path.home() / "Documents/KiCad"
+        documents, name = Path.home() / "Documents", "KiCad"
     else:
-        default = _env_path("XDG_DATA_HOME", Path.home() / ".local/share") / "kicad"
-    return _env_path("KICAD_DOCUMENTS_HOME", default)
+        documents = _env_path("XDG_DATA_HOME", Path.home() / ".local/share")
+        name = "kicad"
+    # Unlike KICAD_CONFIG_HOME, this replaces only the parent directory.
+    return _env_path("KICAD_DOCUMENTS_HOME", documents) / name
 
 
 def cache_dir() -> Path:
@@ -79,6 +84,8 @@ def user_dirs() -> tuple[Path, Path]:
     if pcbnew:
         config = Path(pcbnew.SETTINGS_MANAGER.GetUserSettingsPath())
         return config, data_root() / pcbnew.GetMajorMinorVersion()
+    if running_version:
+        return config_root() / running_version, data_root() / running_version
     found = versions(config_root(), data_root())
     if not found:
         raise FileNotFoundError("KiCad has no user directory yet; start it once")

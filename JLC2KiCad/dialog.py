@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import logging
+import sys
 import threading
 from pathlib import Path
 
@@ -23,14 +24,10 @@ _FIELDS = (
 
 def current_project() -> Path | None:
     """The directory of the open board, or the current one if it holds a project."""
-    try:
-        import pcbnew
-
-        board = pcbnew.GetBoard()
-        if board and board.GetFileName():
-            return Path(board.GetFileName()).parent
-    except (ImportError, AttributeError):
-        pass
+    pcbnew = sys.modules.get("pcbnew")  # only there inside the PCB editor
+    board = pcbnew.GetBoard() if pcbnew else None
+    if board and board.GetFileName():
+        return Path(board.GetFileName()).parent
     cwd = Path.cwd()
     return cwd if any(cwd.glob("*.kicad_pro")) else None
 
@@ -140,7 +137,7 @@ class ImportDialog(wx.Dialog):
 
         self._panel = PartPanel(self)
 
-        project_name = self._project.name if self._project else "save the board first"
+        project_name = self._project.name if self._project else "save your work first"
         self._scope = wx.RadioBox(
             self,
             label="Import into",
@@ -253,7 +250,7 @@ class ImportDialog(wx.Dialog):
         elif self._project:
             library = Library.for_project(self._project)
         else:
-            self._set_status("Save the board in a project first", error=True)
+            self._set_status("Save your work in a project first", error=True)
             return
 
         # Importing again into the same library is an update. A second copy in another
@@ -301,6 +298,6 @@ class ImportDialog(wx.Dialog):
         wx.MessageBox("\n".join(notes), "Import complete", wx.OK, self)
 
 
-def show_import_dialog(parent: wx.Window | None = None) -> None:
-    with ImportDialog(parent) as dialog:
+def show_import_dialog(project: Path | None = None) -> None:
+    with ImportDialog(None, project) as dialog:
         dialog.ShowModal()

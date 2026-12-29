@@ -1,0 +1,1 @@
+# KiCad needs this file, but JLC2KiCad uses only the standard library and wx.

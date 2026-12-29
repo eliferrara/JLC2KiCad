@@ -21,18 +21,21 @@ cd JLC2KiCad
 
 On Windows, run `python install.py` (KiCad's own Python will do: `"C:\Program Files\KiCad\9.0\bin\python.exe" install.py`). Then restart KiCad.
 
-The installer covers every KiCad 8+ it finds, including the Flatpak. It links to this directory, so `git pull` updates the plugin; keep the directory where it is. Where links are not possible (Flatpak, most Windows setups) it makes a copy; run it again after an update.
+The installer covers every KiCad 8+ it finds, including the Flatpak. It links to this directory, so `git pull` updates the plugin; keep the directory where it is. In KiCad 10 and later it also adds the schematic editor's button. That one needs KiCad's API server, so the installer offers to turn it on; to do it yourself, tick **Enable KiCad API** under **Preferences > Preferences > Plugins**. KiCad 8 and 9 only support plugins in the PCB editor.
+
+Where links are not possible (Flatpak, most Windows setups) it makes a copy; run it again after an update.
 
 | | |
 |---|---|
 | `./install.sh 9.0` | only this KiCad version |
 | `./install.sh --copy` | copy instead of linking |
 | `./install.sh --plugins-dir DIR` | a KiCad it does not find |
+| `./install.sh --enable-api` | turn on the API server without asking |
 | `./install.sh --uninstall` | remove the plugin; imported parts stay |
 
 ## Use
 
-In the PCB editor, click **JLC2KiCad** in the toolbar or under **Tools > External Plugins**. Enter a part number such as `C25804`, click **Fetch**, then **Import**. The first time a project gets its library, reopen the project so that KiCad lists it.
+Click the puzzle piece, **JLC2KiCad**, in the toolbar of the PCB editor or (KiCad 10 and later) the schematic editor. Enter a part number such as `C25804`, click **Fetch**, then **Import**. The first time a project gets its library, reopen the project so that KiCad lists it.
 
 ### Where parts go
 
@@ -77,15 +80,21 @@ Run `./install.sh` again; it replaces the old plugin links. Existing projects ke
 | `api.py` | JLCPCB and EasyEDA requests, disk cache, the `Part` fields |
 | `symbol.py`, `footprint.py`, `model3d.py` | EasyEDA drawings to KiCad formats |
 | `library.py`, `sexpr.py` | library files and tables, edited in place |
+| `plugin.py` | the PCB editor's button, a plugin inside KiCad |
+| `plugin.json`, `schematic.py`, `ipc.py` | the schematic editor's button, a separate program that asks KiCad for the project over its IPC API |
 | `importer.py` | the import steps, shared by `dialog.py` and `cli.py` |
 
 Only the standard library may be used (plus `wx` and `pcbnew` in the plugin), as KiCad's bundled Python has no easy way to add packages. KiCad 8 on macOS has Python 3.9. Run the tests with `python -m unittest discover tests`.
+
+KiCad's documentation says version 10 has plugins in the PCB editor only, but the schematic editor of 10.0.9 shows and runs them. It does not tell them the project's path, so `ipc.py` takes KiCad's working directory if the open schematic is in it, and otherwise (always on Windows) asks.
 
 EasyEDA's API is not documented and rejects the default user agents of Python's HTTP libraries.
 
 ## Credits
 
 A fork of [JLC2KiCad_lib](https://github.com/TousstNicolas/JLC2KiCad_lib) by TousstNicolas, whose conversion of EasyEDA drawings this builds on. [MIT License](LICENSE).
+
+The puzzle piece in `JLC2KiCad/icons` is KiCad's own icon, copied so that both buttons look the same. It is not covered by the MIT license: it belongs to KiCad, which is under the GPL, version 3 or later.
 
 EasyEDA | KiCad
 ---- | ----
