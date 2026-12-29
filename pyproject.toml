@@ -1,16 +1,13 @@
 [project]
-name = "JLC2KiCadLib"
-version = "1.2.1"
-description = "JLC2KiCad_lib is a python script that generate a component library (symbol, footprint and 3D model) for KiCad from the JLCPCB/easyEDA library."
+name = "JLC2KiCad"
+dynamic = ["version"]
+description = "Import JLCPCB/LCSC parts into KiCad: symbol, footprint and 3D model."
 readme = "README.md"
-requires-python = ">=3.8"
-dependencies = ["requests", "pyyaml"]
-authors = [
-  {name = "TousstNicolas"}
-]
+requires-python = ">=3.9"
+dependencies = []
+authors = [{ name = "Eli Ferrara" }, { name = "TousstNicolas" }]
 classifiers = [
-    "Programming Language :: Python :: 3.8",
-    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
 ]
@@ -18,32 +15,27 @@ license = "MIT"
 license-files = ["LICENSE"]
 
 [project.scripts]
-JLC2KiCadLib = "JLC2KiCadLib.JLC2KiCadLib:main"
+JLC2KiCad = "JLC2KiCad.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/TousstNicolas/JLC2KiCad_lib"
-Issues = "https://github.com/TousstNicolas/JLC2KiCad_lib/issues"
+Homepage = "https://github.com/Ballistyxx/JLC2KiCad"
+Issues = "https://github.com/Ballistyxx/JLC2KiCad/issues"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
+[tool.hatch.version]
+path = "JLC2KiCad/__init__.py"
+
 [tool.hatch.build.targets.wheel]
-packages = ["JLC2KiCadLib", "vendor"]
+packages = ["JLC2KiCad"]
 
 [tool.ruff.lint]
-select = [
-    # pycodestyle
-    "E",
-    # Pyflakes
-    "F",
-    # pyupgrade
-    "UP",
-    # flake8-bugbear
-    "B",
-    # flake8-simplify
-    "SIM",
-    # isort
-    "I",
+select = ["E", "F", "UP", "B", "SIM", "I"]
+ignore = [
+    "B905", # zip(strict=) needs Python 3.10; KiCad 8 for macOS has 3.9
 ]
-ignore = ["F841"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E402", "E501"]

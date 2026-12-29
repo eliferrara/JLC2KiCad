@@ -1,106 +1,94 @@
-# JLCPCB Component Importer for KiCad
+# JLC2KiCad
 
-A KiCad plugin that imports components from the JLCPCB/LCSC parts library directly into your project, generating KiCad-native symbols, footprints, and 3D models.
+Import any JLCPCB/LCSC part into KiCad by its part number: symbol, footprint, 3D model and part details.
 
-![Plugin UI](images/Import_UI_1.png)
+![The import dialog](images/dialog.png)
 
-## Features
+- Shows the part's picture, stock, price and class before you import it.
+- Imports into the open project by default, so the project stays self-contained. A global library for all projects is one click away.
+- Tells you if a library you already have contains the part, instead of quietly adding a second copy.
+- Writes symbols with the same names and fields as the [JLCPCB library](https://github.com/CDFER/JLCPCB-Kicad-Library) in KiCad's Plugin and Content Manager (PCM), so both work with the same BOM tools.
 
-- **One-click import** — Enter an LCSC part number (e.g. `C25804`) and the plugin fetches component data, generates the symbol and footprint, downloads the 3D STEP model, and registers everything in your project's library tables.
-- **Symbol generation** — Converts EasyEDA symbol data to `.kicad_sym` format with correct pin mapping, graphics, and metadata.
-- **Footprint generation** — Converts EasyEDA footprint data to `.kicad_mod` format, including pads, copper traces, silkscreen, courtyards, and fabrication layers.
-- **3D model support** — Downloads STEP models from JLCPCB's CDN and attaches them to footprints with correct position and rotation.
-- **Local caching** — SQLite-backed cache avoids redundant API calls for previously fetched components.
-- **Library table management** — Automatically adds `sym-lib-table` and `fp-lib-table` entries to your KiCad project so imported parts are immediately available.
+## Install
 
-## Requirements
-
-- **KiCad 8.0+** (tested on KiCad 9.0)
-- **Python 3.10+** (uses KiCad's bundled Python; tested on 3.14)
-- **`requests`** library (usually available in KiCad's Python environment)
-
-## Installation
-
-Clone this repository and run the install script:
+Needs KiCad 8 or later, started at least once. There is nothing else to install.
 
 ```bash
-git clone https://github.com/eliferrara/JLC2KiCad.git
+git clone https://github.com/Ballistyxx/JLC2KiCad.git
 cd JLC2KiCad
-./install.sh
+./install.sh        # Linux and macOS
 ```
 
-The script creates symlinks from KiCad's scripting plugins directory to this repository. It auto-detects your KiCad version, or you can specify one explicitly:
+On Windows, run `python install.py` (KiCad's own Python will do: `"C:\Program Files\KiCad\9.0\bin\python.exe" install.py`). Then restart KiCad.
+
+The installer covers every KiCad 8+ it finds, including the Flatpak. It links to this directory, so `git pull` updates the plugin; keep the directory where it is. Where links are not possible (Flatpak, most Windows setups) it makes a copy; run it again after an update.
+
+| | |
+|---|---|
+| `./install.sh 9.0` | only this KiCad version |
+| `./install.sh --copy` | copy instead of linking |
+| `./install.sh --plugins-dir DIR` | a KiCad it does not find |
+| `./install.sh --uninstall` | remove the plugin; imported parts stay |
+
+## Use
+
+In the PCB editor, click **JLC2KiCad** in the toolbar or under **Tools > External Plugins**. Enter a part number such as `C25804`, click **Fetch**, then **Import**. The first time a project gets its library, reopen the project so that KiCad lists it.
+
+### Where parts go
+
+| | Library name | Files |
+|---|---|---|
+| This project (default) | `JLC2KiCad` | `lib/JLC2KiCad/` in the project |
+| All projects | `JLC2KiCad_Global` | `libraries/JLC2KiCad_Global/` in KiCad's user directory |
+
+Each holds a `.kicad_sym` file, a `.pretty` directory and a `.3dshapes` directory. The names differ because KiCad lets a project library hide a global one of the same name.
+
+### Part format
+
+| Field | Example |
+|---|---|
+| Symbol name | `0603,10kΩ` for resistors, capacitors and inductors; otherwise the part number, `STM32F103C8T6`. A second part with the same name gets `,(2)`. |
+| Value | `10kΩ`, or the part number |
+| `LCSC` | `C25804` |
+| `Stock`, `Price` | `50988881`, `0.001USD` (for one, on the day of the import) |
+| `Process`, `Minimum Qty`, `Attrition Qty` | `SMT`, `20`, `10` |
+| `Class` | `Basic Component`, `Preferred Component` or `Extended Component` |
+| `Category`, `Manufacturer`, `Part` | `Resistors,Chip Resistor - Surface Mount`, `UNI-ROYAL(Uniroyal Elec)`, `0603WAF1002T5E` |
+| Specifications | `Resistance`, `Tolerance`, ... as JLCPCB names them |
+
+### Command line
 
 ```bash
-./install.sh 9.0
+python -m JLC2KiCad C25804 C8734                  # into the project in this directory
+python -m JLC2KiCad C25804 --global               # into the global library
+python -m JLC2KiCad C25804 -dir parts -models WRL # just write the files to parts/
 ```
 
-### Manual installation
+`pip install .` adds it as the `JLC2KiCad` command. See `--help` for the other options.
 
-If you prefer, create the symlinks yourself:
+## Upgrading from 1.x
 
-```bash
-PLUGINS_DIR="$HOME/.local/share/kicad/9.0/scripting/plugins"
-mkdir -p "$PLUGINS_DIR"
-ln -s "$(pwd)/jlcpcb_importer" "$PLUGINS_DIR/jlcpcb_importer"
-ln -s "$(pwd)/vendor"          "$PLUGINS_DIR/vendor"
-```
+Run `./install.sh` again; it replaces the old plugin links. Existing projects keep working: their `jlcpcb_parts` and `JLCPCB_Footprints` libraries are left alone, and new imports go to `JLC2KiCad`. The `JLC2KiCadLib` command is now `JLC2KiCad`, with the same options; without `-dir` it now imports into the project.
 
-Restart KiCad after installing.
+## Development
 
-### Uninstall
+| | |
+|---|---|
+| `api.py` | JLCPCB and EasyEDA requests, disk cache, the `Part` fields |
+| `symbol.py`, `footprint.py`, `model3d.py` | EasyEDA drawings to KiCad formats |
+| `library.py`, `sexpr.py` | library files and tables, edited in place |
+| `importer.py` | the import steps, shared by `dialog.py` and `cli.py` |
 
-```bash
-rm ~/.local/share/kicad/9.0/scripting/plugins/jlcpcb_importer
-rm ~/.local/share/kicad/9.0/scripting/plugins/vendor
-```
+Only the standard library may be used (plus `wx` and `pcbnew` in the plugin), as KiCad's bundled Python has no easy way to add packages. KiCad 8 on macOS has Python 3.9. Run the tests with `python -m unittest discover tests`.
 
-## Usage
+EasyEDA's API is not documented and rejects the default user agents of Python's HTTP libraries.
 
-1. Open KiCad and launch the **PCB Editor** (pcbnew).
-2. Find **JLCPCB Component Importer** in the toolbar or under **Tools > External Plugins**.
-3. Enter an LCSC part number (e.g. `C25804`) and click **Fetch**.
-4. Review the component details in the preview panel.
-5. Check or uncheck **Download 3D model (STEP)** as desired.
-6. Click **Import**.
+## Credits
 
-The symbol, footprint, and 3D model are written to a `jlcpcb_lib/` directory inside your KiCad project, and the library tables are updated automatically. You can immediately place the component from the `jlcpcb_parts` symbol library.
+A fork of [JLC2KiCad_lib](https://github.com/TousstNicolas/JLC2KiCad_lib) by TousstNicolas, whose conversion of EasyEDA drawings this builds on. [MIT License](LICENSE).
 
-## Conversion Examples
-
-These examples show the EasyEDA-to-KiCad conversion quality (from the original JLC2KiCadLib project):
-
-EasyEDA source | KiCad result
+EasyEDA | KiCad
 ---- | ----
 ![JLC Symbol](images/JLC_Symbol_1.png) | ![KiCad Symbol](images/KiCad_Symbol_1.png)
 ![JLC Footprint](images/JLC_Footprint_1.png) | ![KiCad Footprint](images/KiCad_Footprint_1.png)
 ![JLC 3D Model](images/JLC_3Dmodel.png) | ![KiCad 3D Model](images/KiCad_3Dmodel.png)
-
-## Project Structure
-
-```
-JLC2KiCad/
-├── jlcpcb_importer/          # The KiCad plugin
-│   ├── plugin.py             # ActionPlugin entry point
-│   ├── api/                  # JLCPCB/EasyEDA API client & cache
-│   ├── generators/           # Symbol, footprint, and 3D model generators
-│   ├── library/              # Library path management & table editing
-│   ├── ui/                   # wxPython import dialog
-│   └── utils/                # Config, logging
-├── vendor/                   # Vendored KicadModTree (footprint generation)
-├── JLC2KiCadLib/             # Original CLI tool (preserved for reference)
-├── install.sh                # Plugin installer
-└── images/                   # Screenshots and examples
-```
-
-## Attribution
-
-This project is a fork of [JLC2KiCad_lib](https://github.com/TousstNicolas/JLC2KiCad_lib) by **TousstNicolas**, which provides a command-line tool for generating KiCad libraries from JLCPCB/EasyEDA components. The symbol and footprint conversion logic in this plugin is derived from that work.
-
-The footprint generator uses a vendored copy of [KicadModTree](https://gitlab.com/kicad/libraries/kicad-footprint-generator) with modifications for Python 3.13+ compatibility (removal of the `lib2to3`-dependent `future` package).
-
-## License
-
-MIT License -- see [LICENSE](LICENSE) for details.
-
-Original copyright (c) 2021 TousstNicolas.
