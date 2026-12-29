@@ -1,5 +1,7 @@
 """KiCad action plugin entry point."""
 
+from pathlib import Path
+
 import pcbnew
 
 
@@ -11,6 +13,7 @@ class JLC2KiCadPlugin(pcbnew.ActionPlugin):
             "Import a JLCPCB/LCSC part: symbol, footprint and 3D model"
         )
         self.show_toolbar_button = True
+        self.icon_file_name = str(Path(__file__).parent / "icons" / "icon_48.png")
 
     def Run(self):
         from .dialog import show_import_dialog

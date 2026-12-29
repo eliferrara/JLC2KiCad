@@ -32,6 +32,8 @@ def main() -> None:
     from JLC2KiCad import ipc, paths
     from JLC2KiCad.dialog import show_import_dialog
 
+    # GTK names the windows after the program, and window managers' rules go by that.
+    sys.argv[0] = "JLC2KiCad"
     app = wx.App()
     app.SetAppName("JLC2KiCad")
     # The PCB editor's dialog blocks its editor. This one cannot, so a second click must

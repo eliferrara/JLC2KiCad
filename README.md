@@ -1,4 +1,4 @@
-# JLC2KiCad
+# <img src="JLC2KiCad/icons/icon.svg" width="28" alt=""> JLC2KiCad
 
 Import any JLCPCB/LCSC part into KiCad by its part number: symbol, footprint, 3D model and part details.
 
@@ -35,7 +35,7 @@ Where links are not possible (Flatpak, most Windows setups) it makes a copy; run
 
 ## Use
 
-Click the puzzle piece, **JLC2KiCad**, in the toolbar of the PCB editor or (KiCad 10 and later) the schematic editor. Enter a part number such as `C25804`, click **Fetch**, then **Import**. The first time a project gets its library, reopen the project so that KiCad lists it.
+Click **JLC2KiCad** (![icon](JLC2KiCad/icons/icon_24.png)) in the toolbar of the PCB editor or (KiCad 10 and later) the schematic editor. Enter a part number such as `C25804`, click **Fetch**, then **Import**. The first time a project gets its library, reopen the project so that KiCad lists it.
 
 ### Where parts go
 
@@ -88,13 +88,13 @@ Only the standard library may be used (plus `wx` and `pcbnew` in the plugin), as
 
 KiCad's documentation says version 10 has plugins in the PCB editor only, but the schematic editor of 10.0.9 shows and runs them. It does not tell them the project's path, so `ipc.py` takes KiCad's working directory if the open schematic is in it, and otherwise (always on Windows) asks.
 
+Being a separate program, the schematic editor's dialog is not tied to the editor's window. A tiling window manager may tile it; make windows of class `JLC2KiCad` float. In Hyprland's Lua configuration: `hl.window_rule({ match = { class = "^JLC2KiCad$" }, float = true, center = true })`.
+
 EasyEDA's API is not documented and rejects the default user agents of Python's HTTP libraries.
 
 ## Credits
 
 A fork of [JLC2KiCad_lib](https://github.com/TousstNicolas/JLC2KiCad_lib) by TousstNicolas, whose conversion of EasyEDA drawings this builds on. [MIT License](LICENSE).
-
-The puzzle piece in `JLC2KiCad/icons` is KiCad's own icon, copied so that both buttons look the same. It is not covered by the MIT license: it belongs to KiCad, which is under the GPL, version 3 or later.
 
 EasyEDA | KiCad
 ---- | ----
