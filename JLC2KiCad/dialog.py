@@ -12,7 +12,7 @@ import wx
 
 from .api import PART_RE, ApiError, Client, Part
 from .importer import Result, import_part
-from .library import Library, find_part
+from .library import GLOBAL_NAME, Entry, Library, find_part
 
 log = logging.getLogger(__name__)
 
@@ -120,6 +120,7 @@ class ImportDialog(wx.Dialog):
         )
         self._client = Client()
         self._project = project or current_project()
+        self._lcsc = ""  # the part last asked for, even if fetching it failed
         self._part: Part | None = None
         self._installed: list[tuple[str, str]] = []
 
@@ -147,15 +148,22 @@ class ImportDialog(wx.Dialog):
             ],
             majorDimension=1,
         )
+        self._scope.Bind(wx.EVT_RADIOBOX, lambda _event: self._update_buttons())
         self._with_model = wx.CheckBox(self, label="Download 3D model (STEP)")
         self._with_model.SetValue(True)
 
         self._status = wx.StaticText(self, style=wx.ST_ELLIPSIZE_END)
-        self._import = wx.Button(self, label="Import")
+        self._remove = wx.Button(self, label="Remove")
+        self._remove.Bind(wx.EVT_BUTTON, self._on_remove)
+        self._remove.Disable()
+        self._import = wx.Button(self, label="Re-import")
+        self._import.SetMinSize(self._import.GetBestSize())  # the longer label
+        self._import.SetLabel("Import")
         self._import.Bind(wx.EVT_BUTTON, self._on_import)
         self._import.Disable()
         bottom = wx.BoxSizer(wx.HORIZONTAL)
         bottom.Add(self._status, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, gap)
+        bottom.Add(self._remove, 0, wx.RIGHT, gap)
         bottom.Add(wx.Button(self, wx.ID_CANCEL, "Close"), 0, wx.RIGHT, gap)
         bottom.Add(self._import)
 
@@ -171,11 +179,33 @@ class ImportDialog(wx.Dialog):
         self.CenterOnParent()
         self._input.SetFocus()
 
+    # -- The selected library ------------------------------------------------
+
+    def _library(self) -> Library:
+        if self._scope.GetSelection() == 1:
+            return Library.for_all_projects()
+        if not self._project:
+            raise FileNotFoundError("Save your work in a project first")
+        return Library.for_project(self._project)
+
+    def _update_buttons(self) -> None:
+        """Match the buttons to the part and the selected library, unless busy."""
+        if not self._fetch.IsEnabled():
+            return
+        try:
+            present = bool(self._lcsc and self._library().find(self._lcsc))
+        except (OSError, UnicodeDecodeError):
+            present = False
+        self._import.SetLabel("Re-import" if present else "Import")
+        self._import.Enable(self._part is not None)
+        self._remove.Enable(present)
+
     # -- Background work -----------------------------------------------------
 
     def _run(self, work, *args) -> None:
         self._fetch.Disable()
         self._import.Disable()
+        self._remove.Disable()
         threading.Thread(target=self._guard, args=(work, *args), daemon=True).start()
 
     def _guard(self, work, *args) -> None:
@@ -192,7 +222,7 @@ class ImportDialog(wx.Dialog):
 
     def _on_error(self, message: str) -> None:
         self._fetch.Enable()
-        self._import.Enable(self._part is not None)
+        self._update_buttons()
         self._set_status(message, error=True)
 
     def _set_status(self, message: str, error: bool = False) -> None:
@@ -209,7 +239,7 @@ class ImportDialog(wx.Dialog):
         if not PART_RE.fullmatch(lcsc):
             self._set_status("Part numbers look like C12345", error=True)
             return
-        self._part = None
+        self._lcsc, self._part = lcsc, None
         self._panel.show(None, f"Fetching {lcsc} ...")
         self._set_status("")
         self._run(self._fetch_part, lcsc)
@@ -228,7 +258,7 @@ class ImportDialog(wx.Dialog):
         self._part, self._installed = part, installed
         self._panel.show(part)
         self._fetch.Enable()
-        self._import.Enable()
+        self._update_buttons()
         if installed:
             self._set_status(f"Already available as {':'.join(installed[0])}")
         else:
@@ -241,22 +271,17 @@ class ImportDialog(wx.Dialog):
     # -- Import --------------------------------------------------------------
 
     def _on_import(self, _event: wx.Event) -> None:
-        if self._scope.GetSelection() == 1:
-            try:
-                library = Library.for_all_projects()
-            except OSError as exc:
-                self._set_status(str(exc), error=True)
-                return
-        elif self._project:
-            library = Library.for_project(self._project)
-        else:
-            self._set_status("Save your work in a project first", error=True)
+        try:
+            library = self._library()
+            present = library.find(self._part.lcsc)
+        except (OSError, UnicodeDecodeError) as exc:
+            self._set_status(str(exc), error=True)
             return
 
         # Importing again into the same library is an update. A second copy in another
         # library is more often an accident.
         elsewhere = [":".join(i) for i in self._installed if i[0] != library.name]
-        if elsewhere and len(elsewhere) == len(self._installed):
+        if elsewhere and not present:
             question = (
                 f"{self._part.lcsc} is already available as\n\n"
                 + "\n".join(elsewhere)
@@ -284,7 +309,7 @@ class ImportDialog(wx.Dialog):
     ) -> None:
         self._installed = installed
         self._fetch.Enable()
-        self._import.Enable()
+        self._update_buttons()
         self._set_status(f"Imported {library.name}:{result.symbol}")
         notes = [f"Symbol:\t{library.name}:{result.symbol}"]
         notes.append(f"Footprint:\t{result.footprint}")
@@ -296,6 +321,38 @@ class ImportDialog(wx.Dialog):
                 "KiCad to list it."
             )
         wx.MessageBox("\n".join(notes), "Import complete", wx.OK, self)
+
+    # -- Remove --------------------------------------------------------------
+
+    def _on_remove(self, _event: wx.Event) -> None:
+        try:
+            library = self._library()
+            entry = library.find(self._lcsc)
+            if entry and self._confirm_removal(library, entry):
+                library.remove(self._lcsc)
+                self._installed = find_part(self._lcsc, self._project)
+                self._set_status(f"Removed {self._lcsc} from {library.name}")
+        except (OSError, ValueError) as exc:
+            self._set_status(str(exc), error=True)
+        self._update_buttons()
+
+    def _confirm_removal(self, library: Library, entry: Entry) -> bool:
+        lines = [f"Remove {self._lcsc} from {library.name}?\n"]
+        lines += [f"Symbol:\t{name}" for name in entry.symbols]
+        lines += [f"Footprint:\t{name}, with its 3D model" for name in entry.footprints]
+        if not entry.footprints:
+            lines.append("\nIts footprint stays, as other parts use it.")
+        used = library.used_in(entry, self._project) if self._project else []
+        if used:
+            model = " and loses its 3D model" if entry.footprints else ""
+            lines.append(
+                f"\nThis project uses it, in {', '.join(used)}. What is already placed "
+                f"stays, but can no longer be updated from the library{model}."
+            )
+        if library.name == GLOBAL_NAME:
+            lines.append("\nOther projects may use it too.")
+        style = wx.YES_NO | wx.NO_DEFAULT | wx.ICON_WARNING
+        return wx.MessageBox("\n".join(lines), "JLC2KiCad", style, self) == wx.YES
 
 
 def show_import_dialog(project: Path | None = None) -> None:

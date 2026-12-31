@@ -23,6 +23,15 @@ GLOBAL_NAME = "JLC2KiCad_Global"
 
 
 @dataclass
+class Entry:
+    """What a library holds for one part, and would lose with it."""
+
+    symbols: list[str]
+    footprints: list[str]  # only those no other symbol in the library uses
+    remainder: str  # the symbol file without the part
+
+
+@dataclass
 class Library:
     """Where imported parts go. The defaults describe one self-contained directory."""
 
@@ -109,6 +118,76 @@ class Library:
             name = f"{wanted},({count})"
         sexpr.write_atomic(self.symbol_file, sexpr.append(text, render(name)))
         return name
+
+    def find(self, lcsc: str) -> Entry | None:
+        try:
+            text = self.symbol_file.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        if f'"{lcsc}"' not in text:
+            return None
+        symbols, footprints, kept = [], set(), set()
+        remainder, position = "", 0
+        for start, end in sexpr.children(text, "symbol"):
+            block = text[start:end]
+            footprint = sexpr.value(block, "property", "Footprint") or ""
+            if sexpr.value(block, "property", "LCSC") == lcsc:
+                symbols.append(sexpr.value(block, "symbol") or "")
+                footprints.add(footprint)
+                remainder += text[position:start].rstrip()
+                position = end
+            else:
+                kept.add(footprint)
+        if not symbols:
+            return None
+        names = [ref.partition(":")[2] for ref in sorted(footprints - kept)]
+        # A symbol can also point to a footprint in someone else's library.
+        ours = [
+            name
+            for name in names
+            if self.footprint_ref(name) in footprints and Path(name).name == name
+        ]
+        return Entry(symbols, ours, remainder + text[position:])
+
+    def remove(self, lcsc: str) -> None:
+        """Remove a part's symbol, and its footprint and 3D model if nothing else in
+        the library uses them."""
+        entry = self.find(lcsc)
+        if not entry:
+            return
+        for start, end in sexpr.children(entry.remainder, "symbol"):
+            block = entry.remainder[start:end]
+            if sexpr.value(block, "extends") in entry.symbols:
+                raise ValueError(
+                    f"{sexpr.value(block, 'symbol')} is derived from this symbol. "
+                    "Remove that first, in the symbol editor."
+                )
+        sexpr.write_atomic(self.symbol_file, entry.remainder)
+        for name in entry.footprints:
+            self.footprint_file(name).unlink(missing_ok=True)
+            for suffix in (".step", ".wrl"):
+                self.model_file(name + suffix).unlink(missing_ok=True)
+
+    def used_in(self, entry: Entry, project: Path) -> list[str]:
+        """The project's schematics and boards, as saved, that contain the part."""
+        symbols = [f"{self.symbol_name}:{name}" for name in entry.symbols]
+        wanted = {
+            ".kicad_sch": [f"(lib_id {sexpr.quote(s)})" for s in symbols],
+            ".kicad_pcb": [
+                f"(footprint {sexpr.quote(self.footprint_ref(name))}"
+                for name in entry.footprints
+            ],
+        }
+        found = []
+        for suffix, needles in wanted.items():
+            for path in sorted(project.rglob(f"*{suffix}")):
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    continue
+                if any(needle in text for needle in needles):
+                    found.append(path.relative_to(project).as_posix())
+        return found
 
 
 # -- Library tables ----------------------------------------------------------

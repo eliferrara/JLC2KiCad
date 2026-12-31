@@ -7,6 +7,7 @@ Import any JLCPCB/LCSC part into KiCad by its part number: symbol, footprint, 3D
 - Shows the part's picture, stock, price and class before you import it.
 - Imports into the open project by default, so the project stays self-contained. A global library for all projects is one click away.
 - Tells you if a library you already have contains the part, instead of quietly adding a second copy.
+- Updates or removes parts you imported before, together with footprints and 3D models nothing else uses.
 - Writes symbols with the same names and fields as the [JLCPCB library](https://github.com/CDFER/JLCPCB-Kicad-Library) in KiCad's Plugin and Content Manager (PCM), so both work with the same BOM tools.
 
 ## Install
@@ -36,6 +37,8 @@ Where links are not possible (Flatpak, most Windows setups) it makes a copy; run
 ## Use
 
 Click **JLC2KiCad** (![icon](JLC2KiCad/icons/icon_24.png)) in the toolbar of the PCB editor or (KiCad 10 and later) the schematic editor. Enter a part number such as `C25804`, click **Fetch**, then **Import**. The first time a project gets its library, reopen the project so that KiCad lists it.
+
+If the library selected under **Import into** already has the part, the button reads **Re-import** and updates it, and **Remove** takes it out again. Remove keeps a footprint and 3D model that other parts in the library use, and works for parts JLCPCB no longer lists. It only touches the two libraries below.
 
 ### Where parts go
 

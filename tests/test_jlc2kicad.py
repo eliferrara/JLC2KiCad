@@ -146,6 +146,38 @@ class LibraryTest(TempDir):
         self.add(lib, resistor("C2", stock="88"), skip_existing=True)
         self.assertNotIn('"88"', lib.symbol_file.read_text("utf-8"))
 
+    def test_remove_keeps_what_other_parts_use(self):
+        lib = Library.for_project(self.dir)
+        for lcsc, footprint in (("C1", "shared"), ("C2", "shared"), ("C3", "own")):
+            part = resistor(lcsc, mpn=lcsc, prefix="U")
+            ref = lib.footprint_ref(footprint)
+            lib.add_symbol(lcsc, lcsc, lambda n: render_symbol(n, part, [], ref))
+            for path in (lib.footprint_file(footprint), lib.model_file(f"{footprint}.step")):
+                sexpr.write_atomic(path, "x")
+        (self.dir / "a.kicad_sch").write_text('(symbol (lib_id "JLC2KiCad:C3"))')
+        (self.dir / "a.kicad_pcb").write_text('(footprint "JLC2KiCad:shared" (layer "F.Cu"))')
+        self.assertEqual(lib.used_in(lib.find("C3"), self.dir), ["a.kicad_sch"])
+        self.assertEqual(lib.used_in(lib.find("C1"), self.dir), [])
+
+        lib.remove("C1")
+        self.assertEqual(self.symbols(lib), ["C2", "C3"])
+        self.assertTrue(lib.footprint_file("shared").exists())
+        lib.remove("C3")
+        self.assertFalse(lib.footprint_file("own").exists())
+        self.assertFalse(lib.model_file("own.step").exists())
+        lib.remove("C2")
+        self.assertFalse(lib.footprint_file("shared").exists())
+        self.assertIsNone(lib.find("C2"))
+        self.assertEqual(lib.symbol_file.read_text("utf-8").split(), library.LIBRARY_HEADER.split())
+
+    def test_remove_refuses_to_orphan_a_derived_symbol(self):
+        lib = Library.for_project(self.dir)
+        self.add(lib, resistor())
+        text = sexpr.append(lib.symbol_file.read_text("utf-8"), '(symbol "Mine" (extends "0603,10kΩ"))')
+        lib.symbol_file.write_text(text, "utf-8")
+        self.assertRaises(ValueError, lib.remove, "C25804")
+        self.assertEqual(lib.symbol_file.read_text("utf-8"), text)
+
     def test_tables_in_kicads_own_formatting_get_no_duplicate_rows(self):
         table = self.dir / "sym-lib-table"
         old = '\t(lib (name "JLC2KiCad") (type "KiCad") (uri "old") (options "") (descr "a (b)"))\n'
